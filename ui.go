@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os/exec"
 	"path/filepath"
 
 	"fyne.io/fyne/v2"
@@ -15,17 +16,19 @@ import (
 type PDFManagerUI struct {
 	window      fyne.Window
 	library     *PDFLibrary
+	storage     *StorageManager
 	pdfList     *widget.List
 	statusLabel *widget.Label
 }
 
 // NewPDFManagerUI erstellt die komplette Benutzeroberfläche
-func NewPDFManagerUI(app fyne.App, lib *PDFLibrary) *PDFManagerUI {
+func NewPDFManagerUI(app fyne.App, lib *PDFLibrary, storage *StorageManager) *PDFManagerUI {
 	window := app.NewWindow("PDF Literatur Manager")
 
 	ui := &PDFManagerUI{
 		window:  window,
 		library: lib,
+		storage: storage,
 	}
 
 	ui.setupUI()
@@ -37,7 +40,7 @@ func (ui *PDFManagerUI) setupUI() {
 	// Status-Label für Feedback
 	ui.statusLabel = widget.NewLabel("Bereit. Klicke 'PDF importieren' um zu starten.")
 
-	// Liste für PDFs (noch leer)
+	// Liste für PDFs
 	ui.pdfList = widget.NewList(
 		func() int {
 			return len(ui.library.Documents)
@@ -51,6 +54,13 @@ func (ui *PDFManagerUI) setupUI() {
 			label.SetText(fmt.Sprintf("%s (%s)", doc.Title, doc.Category))
 		},
 	)
+
+	// Doppelklick zum Öffnen
+	ui.pdfList.OnSelected = func(id widget.ListItemID) {
+		doc := ui.library.Documents[id]
+		ui.openPDF(doc.FilePath)
+		ui.statusLabel.SetText(fmt.Sprintf("Öffne: %s", doc.Title))
+	}
 
 	// Import-Button
 	importButton := widget.NewButton("PDF importieren", func() {
@@ -152,19 +162,36 @@ func (ui *PDFManagerUI) addPDFToLibrary(filePath, title, category string) {
 
 	// Dokument erstellen
 	doc := PDFDocument{
-		ID:       fmt.Sprintf("pdf_%d", len(ui.library.Documents)+1), // Einfache ID
+		ID:       fmt.Sprintf("pdf_%d", len(ui.library.Documents)+1),
 		Title:    title,
 		FilePath: filePath,
 		Category: category,
-		Tags:     []string{}, // Später erweiterbar
+		Tags:     []string{},
 	}
 
 	// Zur Bibliothek hinzufügen
 	ui.library.AddDocument(doc)
 
+	// Sofort speichern!
+	if err := ui.storage.SaveLibrary(ui.library); err != nil {
+		dialog.ShowError(err, ui.window)
+		ui.statusLabel.SetText("Fehler beim Speichern!")
+		return
+	}
+
 	// UI aktualisieren
 	ui.pdfList.Refresh()
-	ui.statusLabel.SetText(fmt.Sprintf("'%s' erfolgreich importiert!", title))
+	ui.statusLabel.SetText(fmt.Sprintf("'%s' erfolgreich importiert und gespeichert!", title))
+}
+
+// openPDF öffnet ein PDF mit dem Standard-Viewer des Systems
+func (ui *PDFManagerUI) openPDF(filePath string) {
+	// Für Linux (Ubuntu)
+	cmd := exec.Command("xdg-open", filePath)
+
+	if err := cmd.Start(); err != nil {
+		dialog.ShowError(err, ui.window)
+	}
 }
 
 // Show zeigt das Hauptfenster an
